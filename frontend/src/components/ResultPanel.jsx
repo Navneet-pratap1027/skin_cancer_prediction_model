@@ -1,6 +1,8 @@
 import React from "react";
 import { motion } from "framer-motion";
 import { CheckCircle2, AlertTriangle, Info, ArrowRight } from "lucide-react";
+import ABCDECard from "@/components/ABCDECard";
+import SevenPointCard from "@/components/SevenPointCard";
 
 const RISK_TOKENS = {
   high: {
@@ -40,7 +42,7 @@ export default function ResultPanel({ result }) {
     return b.probability - a.probability;
   });
 
-  const top3 = sortedProbs.slice(0, 7);
+  const allProbs = sortedProbs.slice(0, 7);
 
   return (
     <motion.div
@@ -118,6 +120,10 @@ export default function ResultPanel({ result }) {
         </div>
       </div>
 
+      {/* Clinical breakdown */}
+      <ABCDECard abcde={result.abcde} />
+      <SevenPointCard sevenPoint={result.seven_point} />
+
       {/* All probabilities */}
       <div className="card" data-testid="probabilities-card">
         <p className="overline">Class probabilities</p>
@@ -125,7 +131,7 @@ export default function ResultPanel({ result }) {
           All 7 HAM10000 categories
         </h3>
         <div className="space-y-3">
-          {top3.map((p) => {
+          {allProbs.map((p) => {
             const isTop = p.key === result.predicted_key;
             const bar = isTop ? risk.bar : "#B8C2BB";
             return (

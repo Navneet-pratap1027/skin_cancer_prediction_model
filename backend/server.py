@@ -122,6 +122,36 @@ class ClassProbability(BaseModel):
     full_name: str
     probability: float
 
+class ABCDECriterion(BaseModel):
+    score: float = Field(..., ge=0.0, le=1.0)  # 0 = benign-looking, 1 = malignant-looking
+    note: str
+
+class ABCDEAnalysis(BaseModel):
+    asymmetry: ABCDECriterion
+    border: ABCDECriterion
+    color: ABCDECriterion
+    diameter: ABCDECriterion
+    evolution: ABCDECriterion
+    total_score: float = Field(..., ge=0.0, le=1.0)
+
+class SevenPointChecklist(BaseModel):
+    atypical_pigment_network: int = Field(..., ge=0, le=2)
+    blue_white_veil: int = Field(..., ge=0, le=2)
+    atypical_vascular_pattern: int = Field(..., ge=0, le=2)
+    irregular_streaks: int = Field(..., ge=0, le=2)
+    irregular_pigmentation: int = Field(..., ge=0, le=2)
+    irregular_dots_globules: int = Field(..., ge=0, le=2)
+    regression_structures: int = Field(..., ge=0, le=2)
+    total: int = Field(..., ge=0, le=14)
+
+class ImageQuality(BaseModel):
+    is_skin_lesion: bool
+    sharpness: float = Field(..., ge=0.0, le=1.0)
+    lighting: float = Field(..., ge=0.0, le=1.0)
+    framing: float = Field(..., ge=0.0, le=1.0)
+    passed: bool
+    issues: List[str] = []
+
 class Prediction(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -134,8 +164,15 @@ class Prediction(BaseModel):
     recommendations: List[str]
     visual_observations: str
     probabilities: List[ClassProbability]
+    quality: Optional[ImageQuality] = None
+    abcde: Optional[ABCDEAnalysis] = None
+    seven_point: Optional[SevenPointChecklist] = None
     image_thumbnail: Optional[str] = None  # data URL of resized image
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class QualityFailure(BaseModel):
+    detail: str = "image_quality_insufficient"
+    quality: ImageQuality
 
 # ---------- Helpers ----------
 def _strip_data_url(b64: str) -> (str, str):
@@ -178,26 +215,73 @@ def _extract_json(text: str) -> Optional[dict]:
             return None
     return None
 
-SYSTEM_PROMPT = (
-    "You are an AI dermatology assistant trained on the HAM10000 dataset taxonomy. "
-    "You analyze dermoscopic / clinical images of skin lesions and classify them into "
-    "exactly one of these 7 categories: "
-    "akiec (Actinic Keratoses / Bowen's), bcc (Basal Cell Carcinoma), "
-    "bkl (Benign Keratosis-like lesions), df (Dermatofibroma), "
-    "mel (Melanoma), nv (Melanocytic Nevus), vasc (Vascular lesions). "
-    "You ALWAYS respond with valid JSON only — no prose, no markdown fences. "
-    "Schema: { \"predicted\": <one of the 7 keys>, "
-    "\"probabilities\": { \"akiec\": float, \"bcc\": float, \"bkl\": float, "
-    "\"df\": float, \"mel\": float, \"nv\": float, \"vasc\": float }, "
-    "\"visual_observations\": <short paragraph describing color, border, asymmetry, texture, vascularity> }. "
-    "Probabilities must sum to ~1.0. If the image is clearly NOT a skin lesion, still return the "
-    "schema with very low confidence and note in visual_observations that the input is not a skin lesion."
-)
+SYSTEM_PROMPT = """You are DermaSight, a clinically rigorous AI dermatology assistant trained on the HAM10000 dataset taxonomy. You analyze dermoscopic / clinical images of skin lesions through a structured, multi-stage workflow.
+
+STAGE 1 — IMAGE QUALITY GATE
+Score the input on (each 0.0-1.0):
+- sharpness  (0 = severely blurred / motion blur, 1 = pin-sharp, dermoscopic-grade)
+- lighting   (0 = under/over exposed, harsh shadows, 1 = even, balanced illumination)
+- framing    (0 = lesion absent / cropped / too far, 1 = lesion centered, fills 30-70% of frame)
+- is_skin_lesion (true if a discrete skin lesion is visible)
+Quality passes only when sharpness >= 0.45, lighting >= 0.45, framing >= 0.45, AND is_skin_lesion is true.
+If quality fails, list specific issues (e.g., "blurred", "too dark", "lesion not visible", "too far away").
+
+STAGE 2 — ABCDE CLINICAL CHECKLIST (only if quality passed)
+Score each criterion 0.0-1.0 where 0 = clearly benign feature, 1 = strongly malignant feature. Add a one-line note for each:
+- A — Asymmetry           (axial / structural)
+- B — Border              (irregular, notched, blurred edges)
+- C — Color               (>2 colors, uneven distribution, peripheral pigmentation)
+- D — Diameter            (estimate; concern if visually >6mm)
+- E — Evolution           (cannot be assessed from a single image; default 0.5 with note "single timepoint — evolution not assessable")
+total_score = mean of the five sub-scores.
+
+STAGE 3 — DERMOSCOPIC 7-POINT CHECKLIST (Argenziano)
+Score each item 0/1/2 where 0 = absent, 1 = present (minor), 2 = present (major).
+Items: atypical_pigment_network, blue_white_veil, atypical_vascular_pattern, irregular_streaks, irregular_pigmentation, irregular_dots_globules, regression_structures.
+total = sum (0-14). >=3 = melanoma suspicion.
+
+STAGE 4 — HAM10000 7-CLASS CLASSIFICATION
+Classes: akiec, bcc, bkl, df, mel, nv, vasc.
+Provide probabilities that sum to ~1.0. The predicted class must be argmax.
+
+OUTPUT — STRICT JSON ONLY. No prose. No code fences. No commentary.
+Schema:
+{
+  "quality": {
+    "is_skin_lesion": <bool>,
+    "sharpness": <float 0-1>,
+    "lighting":  <float 0-1>,
+    "framing":   <float 0-1>,
+    "passed":    <bool>,
+    "issues":    [<string>, ...]
+  },
+  "abcde": {
+    "asymmetry": {"score": <0-1>, "note": "<≤140 char>"},
+    "border":    {"score": <0-1>, "note": "<≤140 char>"},
+    "color":     {"score": <0-1>, "note": "<≤140 char>"},
+    "diameter":  {"score": <0-1>, "note": "<≤140 char>"},
+    "evolution": {"score": <0-1>, "note": "<≤140 char>"}
+  },
+  "seven_point": {
+    "atypical_pigment_network": <0|1|2>,
+    "blue_white_veil": <0|1|2>,
+    "atypical_vascular_pattern": <0|1|2>,
+    "irregular_streaks": <0|1|2>,
+    "irregular_pigmentation": <0|1|2>,
+    "irregular_dots_globules": <0|1|2>,
+    "regression_structures": <0|1|2>
+  },
+  "predicted": "<one of: akiec|bcc|bkl|df|mel|nv|vasc>",
+  "probabilities": {"akiec":<f>, "bcc":<f>, "bkl":<f>, "df":<f>, "mel":<f>, "nv":<f>, "vasc":<f>},
+  "visual_observations": "<2-4 sentence dermoscopic description of color, border, structure, vascular pattern>"
+}
+
+If quality.passed is false, you MAY return abcde/seven_point/probabilities with low-confidence placeholder values, but they will be ignored — accuracy of the quality block matters most in that case.
+"""
 
 USER_PROMPT = (
-    "Analyze this skin lesion image. Apply the ABCDE rule (Asymmetry, Border, Color, Diameter, Evolution) "
-    "and dermoscopic features (pigment network, dots/globules, streaks, vascular patterns). "
-    "Return ONLY the JSON object as specified."
+    "Perform the four-stage DermaSight analysis on this image. "
+    "Return ONLY the JSON object — no preamble, no markdown, no trailing text."
 )
 
 async def classify_with_gemini(image_b64: str, mime_type: str) -> dict:
@@ -225,6 +309,84 @@ async def classify_with_gemini(image_b64: str, mime_type: str) -> dict:
         parsed["predicted"] = str(parsed["predicted"]).lower().strip()
 
     return parsed
+
+def _clamp01(v) -> float:
+    try:
+        x = float(v)
+    except Exception:
+        return 0.0
+    return max(0.0, min(1.0, x))
+
+def _build_quality(parsed: dict) -> ImageQuality:
+    q = parsed.get("quality") or {}
+    sharpness = _clamp01(q.get("sharpness", 0))
+    lighting = _clamp01(q.get("lighting", 0))
+    framing = _clamp01(q.get("framing", 0))
+    is_lesion = bool(q.get("is_skin_lesion", True))
+    declared_passed = bool(q.get("passed", True))
+    # Server-side floor: don't trust LLM-only "passed" flag
+    threshold_passed = (sharpness >= 0.45 and lighting >= 0.45 and framing >= 0.45 and is_lesion)
+    passed = declared_passed and threshold_passed
+    issues = q.get("issues") or []
+    if not isinstance(issues, list):
+        issues = [str(issues)]
+    issues = [str(x)[:120] for x in issues][:6]
+    if not issues and not passed:
+        if not is_lesion:
+            issues.append("No clear skin lesion detected in the frame.")
+        if sharpness < 0.45:
+            issues.append("Image is blurred — please retake with steady focus.")
+        if lighting < 0.45:
+            issues.append("Lighting is uneven — use diffuse, even light.")
+        if framing < 0.45:
+            issues.append("Framing is poor — center the lesion and fill 30–70% of the frame.")
+    return ImageQuality(
+        is_skin_lesion=is_lesion,
+        sharpness=sharpness,
+        lighting=lighting,
+        framing=framing,
+        passed=passed,
+        issues=issues,
+    )
+
+def _build_abcde(parsed: dict) -> Optional[ABCDEAnalysis]:
+    raw = parsed.get("abcde") or {}
+    if not isinstance(raw, dict):
+        return None
+    keys = ["asymmetry", "border", "color", "diameter", "evolution"]
+    crits = {}
+    for k in keys:
+        item = raw.get(k) or {}
+        if not isinstance(item, dict):
+            item = {}
+        crits[k] = ABCDECriterion(
+            score=_clamp01(item.get("score", 0)),
+            note=str(item.get("note", "") or "")[:200],
+        )
+    total = sum(c.score for c in crits.values()) / len(crits)
+    return ABCDEAnalysis(**crits, total_score=_clamp01(total))
+
+def _build_seven_point(parsed: dict) -> Optional[SevenPointChecklist]:
+    raw = parsed.get("seven_point") or {}
+    if not isinstance(raw, dict):
+        return None
+    def s(key):
+        try:
+            v = int(raw.get(key, 0))
+        except Exception:
+            v = 0
+        return max(0, min(2, v))
+    items = {
+        "atypical_pigment_network": s("atypical_pigment_network"),
+        "blue_white_veil": s("blue_white_veil"),
+        "atypical_vascular_pattern": s("atypical_vascular_pattern"),
+        "irregular_streaks": s("irregular_streaks"),
+        "irregular_pigmentation": s("irregular_pigmentation"),
+        "irregular_dots_globules": s("irregular_dots_globules"),
+        "regression_structures": s("regression_structures"),
+    }
+    total = sum(items.values())
+    return SevenPointChecklist(**items, total=total)
 
 # ---------- Routes ----------
 @api_router.get("/")
@@ -258,6 +420,22 @@ async def predict(req: PredictRequest):
         raise HTTPException(status_code=400, detail=f"Invalid base64 image: {e}")
 
     parsed = await classify_with_gemini(raw_b64, mime)
+
+    # ---- Stage 1: Quality gate ----
+    quality = _build_quality(parsed)
+    if not quality.passed:
+        # Return 422 with structured quality detail so frontend can prompt retake
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "image_quality_insufficient",
+                "message": "Image quality is too low for reliable analysis. Please retake.",
+                "quality": quality.model_dump(),
+            },
+        )
+
+    abcde = _build_abcde(parsed)
+    seven_point = _build_seven_point(parsed)
 
     probs_raw = parsed.get("probabilities", {}) or {}
     probs = _normalize_probabilities(probs_raw)
@@ -293,6 +471,9 @@ async def predict(req: PredictRequest):
         recommendations=info["recommendations"],
         visual_observations=str(parsed.get("visual_observations", "")).strip(),
         probabilities=probabilities_list,
+        quality=quality,
+        abcde=abcde,
+        seven_point=seven_point,
         image_thumbnail=thumb,
     )
 

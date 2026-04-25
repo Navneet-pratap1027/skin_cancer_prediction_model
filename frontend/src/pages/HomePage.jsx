@@ -9,6 +9,9 @@ import ResultPanel from "@/components/ResultPanel";
 import HistoryList from "@/components/HistoryList";
 import Disclaimer from "@/components/Disclaimer";
 import Footer from "@/components/Footer";
+import CameraCapture from "@/components/CameraCapture";
+import QualityWarning from "@/components/QualityWarning";
+import MedicalLimitations from "@/components/MedicalLimitations";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -19,7 +22,9 @@ export default function HomePage() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
+  const [qualityFailure, setQualityFailure] = useState(null);
   const [history, setHistory] = useState([]);
+  const [cameraOpen, setCameraOpen] = useState(false);
 
   const fetchHistory = useCallback(async () => {
     try {
@@ -34,22 +39,27 @@ export default function HomePage() {
     fetchHistory();
   }, [fetchHistory]);
 
-  const handleImageSelected = (file) => {
+  const handleImageSelected = (file, presetDataUrl) => {
     setError(null);
+    setQualityFailure(null);
     setResult(null);
     setImageFile(file);
-    const reader = new FileReader();
-    reader.onload = (ev) => setImagePreview(ev.target.result);
-    reader.readAsDataURL(file);
+    if (presetDataUrl) {
+      setImagePreview(presetDataUrl);
+    } else {
+      const reader = new FileReader();
+      reader.onload = (ev) => setImagePreview(ev.target.result);
+      reader.readAsDataURL(file);
+    }
   };
 
   const handleAnalyze = async () => {
     if (!imageFile || !imagePreview) return;
     setLoading(true);
     setError(null);
+    setQualityFailure(null);
     setResult(null);
     try {
-      // imagePreview is already a data URL with base64
       const base64 = imagePreview.split(",")[1];
       const mime = imageFile.type || "image/jpeg";
       const resp = await axios.post(`${API}/predict`, {
@@ -60,10 +70,16 @@ export default function HomePage() {
       fetchHistory();
     } catch (e) {
       console.error(e);
-      setError(
-        e?.response?.data?.detail ||
-          "Analysis failed. Please try a clearer skin lesion image (JPEG/PNG/WEBP)."
-      );
+      const detail = e?.response?.data?.detail;
+      if (e?.response?.status === 422 && detail?.code === "image_quality_insufficient") {
+        setQualityFailure(detail.quality);
+      } else if (typeof detail === "string") {
+        setError(detail);
+      } else if (detail?.message) {
+        setError(detail.message);
+      } else {
+        setError("Analysis failed. Please try a clearer skin lesion image (JPEG/PNG/WEBP).");
+      }
     } finally {
       setLoading(false);
     }
@@ -74,12 +90,15 @@ export default function HomePage() {
     setImagePreview(null);
     setResult(null);
     setError(null);
+    setQualityFailure(null);
   };
 
   const handleHistoryClick = (item) => {
     setResult(item);
+    setQualityFailure(null);
     setImagePreview(item.image_thumbnail || null);
-    window.scrollTo({ top: document.getElementById("analysis").offsetTop - 80, behavior: "smooth" });
+    const target = document.getElementById("analysis");
+    if (target) window.scrollTo({ top: target.offsetTop - 80, behavior: "smooth" });
   };
 
   return (
@@ -104,7 +123,7 @@ export default function HomePage() {
                 <div>
                   <p className="overline">Step 01</p>
                   <h2 className="font-heading text-2xl font-semibold mt-1">
-                    Upload Lesion Image
+                    Capture or Upload
                   </h2>
                 </div>
                 {imagePreview && (
@@ -121,6 +140,7 @@ export default function HomePage() {
               <UploadZone
                 imagePreview={imagePreview}
                 onImageSelected={handleImageSelected}
+                onOpenCamera={() => setCameraOpen(true)}
                 disabled={loading}
               />
 
@@ -171,6 +191,12 @@ export default function HomePage() {
             <AnimatePresence mode="wait">
               {loading ? (
                 <LoadingState key="loading" />
+              ) : qualityFailure ? (
+                <QualityWarning
+                  key="quality"
+                  quality={qualityFailure}
+                  onRetry={handleReset}
+                />
               ) : result ? (
                 <ResultPanel key={result.id || "result"} result={result} />
               ) : (
@@ -181,7 +207,14 @@ export default function HomePage() {
         </div>
       </section>
 
+      <MedicalLimitations />
       <Footer />
+
+      <CameraCapture
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(file, dataUrl) => handleImageSelected(file, dataUrl)}
+      />
     </div>
   );
 }
@@ -204,10 +237,12 @@ function LoadingState() {
         />
       </div>
       <p className="overline mb-2">Step 02</p>
-      <h3 className="font-heading text-2xl font-semibold mb-2">Analyzing dermoscopic features</h3>
+      <h3 className="font-heading text-2xl font-semibold mb-2">
+        Running 4-stage clinical analysis
+      </h3>
       <p className="text-[#5C6B64] max-w-md">
-        Our model is examining asymmetry, border, color variation, and vascular patterns
-        across all 7 HAM10000 categories.
+        Quality gate → ABCDE checklist → 7-point dermoscopic checklist →
+        HAM10000 classification.
       </p>
     </motion.div>
   );
@@ -227,11 +262,12 @@ function EmptyState() {
       </div>
       <p className="overline mb-2">Awaiting Input</p>
       <h3 className="font-heading text-2xl font-semibold mb-2">
-        Your analysis appears here
+        Your clinical report appears here
       </h3>
       <p className="text-[#5C6B64] max-w-md">
-        Upload a clear, well-lit photograph of a skin lesion and click <em>Run Analysis</em>{" "}
-        to receive a detailed AI-driven assessment across the 7 HAM10000 classes.
+        Capture or upload a clear, well-lit photograph of a single skin lesion
+        and click <em>Run Analysis</em> to receive a structured ABCDE breakdown,
+        7-point checklist score, and HAM10000 classification.
       </p>
     </motion.div>
   );
