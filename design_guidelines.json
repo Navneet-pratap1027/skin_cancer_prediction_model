@@ -1,0 +1,101 @@
+{
+  "theme": "light",
+  "archetype": "Organic & Earthy",
+  "colors": {
+    "background": "#F9F8F6",
+    "surface": "#FFFFFF",
+    "primary": "#4A5D4E",
+    "primary_hover": "#3A4A3E",
+    "accent_high_risk": "#C87967",
+    "accent_medium_risk": "#E0A96D",
+    "accent_low_risk": "#7CA982",
+    "text_primary": "#1A2421",
+    "text_secondary": "#5C6B64",
+    "border": "#E6E2D8",
+    "disclaimer_bg": "#F5F0E6",
+    "disclaimer_text": "#8C6B4A"
+  },
+  "typography": {
+    "font_family": {
+      "heading": "Outfit",
+      "body": "Manrope"
+    },
+    "scale": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tight leading-none",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl tracking-tight leading-tight",
+      "h3": "text-xl sm:text-2xl tracking-tight",
+      "h4": "text-lg sm:text-xl font-medium",
+      "body": "text-base leading-relaxed",
+      "small": "text-sm",
+      "overline": "text-xs uppercase tracking-[0.2em] font-semibold"
+    }
+  },
+  "layout_and_spacing": {
+    "spacing_scale": "Generous (p-8, p-12, p-16, gap-8)",
+    "container": "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8",
+    "grid_strategy": {
+      "landing": "Asymmetric Bento (grid-cols-1 md:grid-cols-12, gap-8)",
+      "dashboard": "Control Room (grid-cols-1 md:grid-cols-3, gap-6)"
+    },
+    "radius": "rounded-2xl for major containers, rounded-xl for inner elements, rounded-full for buttons"
+  },
+  "components": {
+    "header": {
+      "style": "bg-[#F9F8F6] border-b border-[#E6E2D8] sticky top-0 z-50 py-4",
+      "logo": "Text logo using Outfit font, font-bold, text-[#4A5D4E]"
+    },
+    "upload_zone": {
+      "style": "bg-white border-2 border-dashed border-[#4A5D4E]/30 rounded-2xl p-12 flex flex-col items-center justify-center transition-all duration-300 hover:border-[#4A5D4E] hover:bg-[#F9F8F6] cursor-pointer",
+      "icon": "Upload icon, text-[#4A5D4E], size 48"
+    },
+    "cards": {
+      "style": "bg-white rounded-2xl border border-[#E6E2D8] p-6 shadow-sm",
+      "hover": "transition-transform hover:-translate-y-1 hover:shadow-md"
+    },
+    "buttons": {
+      "primary": "bg-[#4A5D4E] text-white px-6 py-3 rounded-full font-medium hover:bg-[#3A4A3E] transition-colors",
+      "secondary": "bg-white text-[#1A2421] border border-[#E6E2D8] px-6 py-3 rounded-full font-medium hover:bg-[#F9F8F6] transition-colors"
+    },
+    "badges": {
+      "high_risk": "bg-[#C87967]/10 text-[#C87967] px-3 py-1 rounded-full text-sm font-semibold",
+      "medium_risk": "bg-[#E0A96D]/10 text-[#E0A96D] px-3 py-1 rounded-full text-sm font-semibold",
+      "low_risk": "bg-[#7CA982]/10 text-[#7CA982] px-3 py-1 rounded-full text-sm font-semibold"
+    },
+    "disclaimer": {
+      "style": "bg-[#F5F0E6] text-[#8C6B4A] p-4 rounded-xl flex items-start gap-3 text-sm border border-[#E0A96D]/30"
+    }
+  },
+  "visual_enhancers": {
+    "shadows": "Ambient diffuse shadows. No hard drop shadows. shadow-[0_8px_30px_rgb(0,0,0,0.04)]",
+    "borders": "1px solid #E6E2D8 to define structure without heaviness.",
+    "icons": "lucide-react (clean, neutral, matches Manrope body font well)"
+  },
+  "motion": {
+    "page_load": "Framer Motion: Fade in and slide up (y: 20 -> 0) staggered for children.",
+    "hover": "Subtle scale (1.02) and lift (-translate-y-1) on interactive cards.",
+    "loading_state": "Smooth width transition on progress bar, pulsing opacity on scanning text."
+  },
+  "media": {
+    "hero_background": {
+      "url": "https://images.pexels.com/photos/29390707/pexels-photo-29390707.jpeg",
+      "description": "Soft flowing abstract 3D shapes with a warm neutral tone. Use as a subtle decorative image in the hero section or bento grid to add organic warmth without distracting from the upload tool.",
+      "category": "background"
+    }
+  },
+  "accessibility": {
+    "contrast": "Text colors strictly follow WCAG AA guidelines. High contrast over backgrounds.",
+    "focus": "focus:ring-2 focus:ring-[#4A5D4E] focus:outline-none",
+    "motion": "Respect prefers-reduced-motion."
+  },
+  "instructions_to_main_agent": [
+    "Install fonts: Outfit and Manrope via Google Fonts in index.html or layout file.",
+    "Install lucide-react for icons and framer-motion for animations.",
+    "Install recharts for the 7-class probability visualization bar chart.",
+    "Ensure all interactive elements have data-testid attributes (e.g., data-testid='upload-dropzone', data-testid='predict-button').",
+    "Do not use Shadcn card components if they restrict custom padding/borders; use custom HTML/Tailwind as defined in cards style.",
+    "For the results chart, map the 7 classes to clear readable names and use a horizontal bar chart with custom colors based on risk level.",
+    "Implement the 'Medical Disclaimer' prominently near the upload zone.",
+    "Do NOT use neon or clinical blue (#0000FF). Stick strictly to the Organic & Earthy palette.",
+    "Ensure the layout feels like a premium health-tech product: lots of breathing room (p-8 to p-12), soft corners, and distinct hierarchy."
+  ]
+}
