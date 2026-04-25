@@ -2,62 +2,74 @@
 
 ## Original Problem Statement
 > "https://github.com/ChetanGautam090/project_one/blob/main/skin (1).ipynb connect this repo file code too my this frontend application"
-
-The user wanted to connect a HAM10000 skin-lesion classification notebook (CNN, 7-class taxonomy) to a frontend web app.
+> Then: "ok make it professional and accurate"
+>   → User selected upgrades: (b) ABCDE checklist prompt, (d) image quality gate, (e) clinical-style ResultPanel, (i) camera capture, (h) Medical Limitations + HAM10000 citation. Keep Gemini 3 Flash.
 
 ## Approach
-The repo contains a TF/Keras CNN trained on HAM10000 but **does not ship trained weights**. Training in this environment is infeasible (≈3 GB dataset). After clarifying with the user, we preserved the **exact 7-class taxonomy** from the notebook (`akiec, bcc, bkl, df, mel, nv, vasc`) and replaced the inference engine with **Gemini 3 Flash** (`gemini-3-flash-preview`) via the Emergent LLM key, returning the same kind of structured output the CNN would have produced.
+Repo notebook ships no trained weights. We preserve the **exact 7-class HAM10000 taxonomy** and use **Gemini 3 Flash** (`gemini-3-flash-preview`) via Emergent LLM key as the inference engine, wrapped in a 4-stage clinical pipeline.
+
+### 4-Stage Pipeline
+1. **Quality gate** — `is_skin_lesion`, `sharpness`, `lighting`, `framing` (each 0–1). Threshold 0.45. Failure → HTTP 422 with structured retake guidance.
+2. **ABCDE checklist** — Asymmetry / Border / Color / Diameter / Evolution, each scored 0–1 with a one-line clinical note. Aggregate = mean.
+3. **7-point dermoscopic checklist (Argenziano)** — 3 major × 2 + 4 minor × 1, total 0–14. ≥3 = melanoma suspicion.
+4. **HAM10000 7-class probabilities** + argmax → final prediction.
 
 ## Tech Stack
-- Backend: FastAPI (Python), `emergentintegrations` for Gemini, MongoDB (motor)
-- Frontend: React 19, Tailwind, framer-motion, lucide-react, axios
+- Backend: FastAPI · Python · `emergentintegrations` (Gemini) · MongoDB (motor)
+- Frontend: React 19 · Tailwind · framer-motion · lucide-react · axios
 - Design: Organic & Earthy theme (`/app/design_guidelines.json`)
 
 ## User Personas
-1. **Curious patient** — uploads a personal lesion photo to learn what category it might fall under (educational only).
-2. **Medical / dermatology student** — explores HAM10000 classes interactively.
-3. **Notebook author** — wants their CNN architecture/labels reflected in a real product.
-
-## Core Requirements (static)
-- 7-class taxonomy from HAM10000 (exactly mirrors the notebook)
-- Image input as base64 (JPEG / PNG / WEBP)
-- Predicted class + confidence + per-class probabilities (sum ≈ 1)
-- Risk level (low / medium / high), description, recommendations
-- Persisted history of predictions
+1. **Curious patient** — quick screen of a lesion with strong "consult clinician" guidance.
+2. **Medical / dermatology student** — interactive HAM10000 + ABCDE + 7-point training tool.
+3. **Notebook author** — sees their CNN taxonomy reflected in a real product.
 
 ## Implemented (Jan 2026)
-- ✅ FastAPI backend with `/api/`, `/api/classes`, `/api/predict`, `/api/history`, `/api/predictions/{id}`
-- ✅ Gemini 3 Flash multimodal call with structured-JSON system prompt
-- ✅ Probability normalization + argmax fallback
-- ✅ MongoDB persistence with `_id` excluded, ISO timestamps
-- ✅ Drag-and-drop upload, image preview, validation (mime + size)
-- ✅ Result panel: confidence ring, predicted class, risk badge, animated probability bars, visual observations, recommendations
-- ✅ History list with thumbnails
-- ✅ Disclaimer (educational tool only) prominently displayed
-- ✅ Footer "Reference" section listing all 7 classes
-- ✅ data-testid coverage on every interactive element
-- ✅ Backend + frontend tests at 100% (iteration_1.json)
+**Iteration 1 — MVP**
+- Backend: `/api/`, `/api/classes`, `/api/predict`, `/api/history`, `/api/predictions/{id}`
+- Gemini 3 Flash multimodal call with structured-JSON system prompt
+- MongoDB persistence (no `_id`, ISO timestamps)
+- Frontend: drag-and-drop upload, image preview, validation
+- Result panel: confidence ring, predicted class, risk badge, animated probability bars, recommendations
+- History list with thumbnails
+- Educational disclaimer; classes reference footer
+- 100% test pass (iteration_1.json)
 
-## Backlog / Future
-- **P1**: Optional upload of a user-trained `.h5`/`.keras` model file → swap inference engine to TF for users who do have weights.
-- **P1**: Smaller pre-resized thumbnail stored in DB (avoid full-image base64 bloat).
-- **P2**: Compare-mode (side-by-side two scans of the same lesion over time).
-- **P2**: PDF report export of a single prediction.
-- **P2**: User auth so each person has private history.
-- **P2**: Localization (Hindi + Spanish for global health-tech reach).
+**Iteration 2 — Clinical pipeline**
+- ✅ ABCDE chain-of-thought prompt + per-criterion score & note
+- ✅ 7-point dermoscopic checklist
+- ✅ Server-side quality gate with 422 + structured retake reasons
+- ✅ Camera capture modal (`getUserMedia`, front/back facing, center-crop guide, retake)
+- ✅ Clinical Result UI: ABCDECard + SevenPointCard with animated severity bars
+- ✅ QualityWarning component (sharpness/lighting/framing meters + tips + retry)
+- ✅ MedicalLimitations section with HAM10000 citation (DOI 10.1038/sdata.2018.161) + ABCDE & 7-point references
+- ✅ 100% test pass (iteration_2.json — 10/10 backend, all frontend)
 
 ## Endpoints
 | Method | Path | Purpose |
 | ------ | ---- | ------- |
 | GET    | /api/                | API metadata + class list |
 | GET    | /api/classes         | All 7 classes with description / risk |
-| POST   | /api/predict         | Classify a base64 image |
-| GET    | /api/history?limit=N | Recent predictions |
+| POST   | /api/predict         | Quality-gated 4-stage analysis. 200 → full report. 422 → quality issues. |
+| GET    | /api/history?limit=N | Recent predictions (now includes abcde/seven_point/quality) |
 | GET    | /api/predictions/{id} | Single prediction by id |
 
+## Backlog
+- **P1**: Server-side image downscale before storing thumbnail (avoid MongoDB bloat).
+- **P1**: Optional `.h5`/`.keras` weights upload → swap to TF inference for users with trained models.
+- **P2**: Shared quality-threshold constant (currently duplicated server + UI).
+- **P2**: PDF / printable report export.
+- **P2**: User auth + private history; multi-language (Hindi, Spanish).
+- **P3**: Side-by-side compare-mode for evolution tracking (would unlock the E in ABCDE).
+
 ## Key Files
-- `/app/backend/server.py` — all routes + Gemini integration
-- `/app/frontend/src/pages/HomePage.jsx` — main flow
-- `/app/frontend/src/components/{Header,Hero,UploadZone,ResultPanel,HistoryList,Disclaimer,Footer}.jsx`
-- `/app/design_guidelines.json` — design tokens
-- `/app/backend/tests/test_dermasight.py` — backend regression tests
+- `/app/backend/server.py` — all routes + 4-stage Gemini pipeline + helper builders
+- `/app/frontend/src/pages/HomePage.jsx` — main flow + camera/quality state
+- `/app/frontend/src/components/{Header,Hero,UploadZone,CameraCapture,ResultPanel,ABCDECard,SevenPointCard,HistoryList,QualityWarning,Disclaimer,MedicalLimitations,Footer}.jsx`
+- `/app/design_guidelines.json` — design tokens (Organic & Earthy)
+- `/app/backend/tests/test_dermasight.py` — backend regression tests (10/10 passing)
+
+## Citations
+- Tschandl P., Rosendahl C., Kittler H. *The HAM10000 dataset…* Sci. Data 5, 180161 (2018). DOI: 10.1038/sdata.2018.161
+- Friedman R.J. *et al.* (1985) — ABCDE rule.
+- Argenziano G. *et al.* (1998) — 7-point dermoscopic checklist.
